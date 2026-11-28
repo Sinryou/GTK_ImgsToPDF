@@ -26,6 +26,10 @@
     <!-- Windows 清单：声明 longPathAware（详见 app.manifest 内的说明）。
          在 Linux 上构建时该属性被忽略；单文件发布同样会把清单写进 apphost。 -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 宿主项目通过 BaseIntermediateOutputPath 把嵌套构建的 obj 重定向到外部目录时，
+         SDK 默认的 DefaultItemExcludes 只会排除新的 BaseIntermediateOutputPath，
+         导致 Core 自身的 obj/、bin/ 被通配符重新扫入编译。显式保留两者的排除规则。 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <!-- 本项目的构建/发布产物由 GUI（GTK_ImgsToPDF.csproj）用 MSBuild 任务触发并统一
@@ -53,6 +57,7 @@
        因此交叉发布（如 Windows 上发布 linux-x64）仍严格按目标 RID 选择。 -->
   <PropertyGroup>
     <_TargetRuntimeIdentifier Condition="'$(_TargetRuntimeIdentifier)' == ''">$(RuntimeIdentifier)</_TargetRuntimeIdentifier>
+    <_TargetRuntimeIdentifier Condition="'$(_TargetRuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_TargetRuntimeIdentifier>
     <_TargetRuntimeIdentifier Condition="'$(_TargetRuntimeIdentifier)' == ''">$(NETCoreSdkRuntimeIdentifier)</_TargetRuntimeIdentifier>
     <RootNamespace>ImgsToPDF.Core</RootNamespace>
   </PropertyGroup>

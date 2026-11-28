@@ -146,7 +146,7 @@ namespace GTK_ImgsToPDF {
             // 命令行开关按 Windows 惯例不区分大小写
             bool restarted = args.Contains(RestartArgument, StringComparer.OrdinalIgnoreCase);
 
-            using Mutex mutex = new(true, @"GTK_ImgsToPDF", out bool isFirstInstance);
+            using Mutex mutex = new(true, @"Local\GTK_ImgsToPDF", out bool isFirstInstance);
 
             if (!isFirstInstance) {
                 // 普通重复启动：唤醒已有窗口并退出

@@ -68,7 +68,7 @@ namespace ImgsToPDF.Core {
         /// </summary>
         private static long ReadConfiguredQuality(Func<IConfig, int> selector, long fallback) {
             try {
-                if (CSGlobal.luaConfig is IConfig config) {
+                if (CSGlobal.LuaConfig is IConfig config) {
                     int q = selector(config);
                     if (q >= 1 && q <= 100) {
                         return q;
@@ -93,7 +93,7 @@ namespace ImgsToPDF.Core {
         /// </summary>
         public static int GetFlateLevel() {
             try {
-                if (CSGlobal.luaConfig is IConfig config) {
+                if (CSGlobal.LuaConfig is IConfig config) {
                     int level = config.FlateLevel;
                     return level is >= 1 and <= 9 ? level : 0;
                 }

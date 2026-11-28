@@ -118,9 +118,9 @@ namespace GTK_ImgsToPDF {
                 totalLines = 1;
             }
             else if (isFailure && omittedPatterns > 0 && trailingPattern != null && trailingSample != null) {
-                string lastKey = distinctOrder[distinctOrder.Count - 1];
+                string lastKey = distinctOrder[^1];
                 patternCounts.Remove(lastKey);
-                distinctOrder[distinctOrder.Count - 1] = trailingPattern;
+                distinctOrder[^1] = trailingPattern;
                 patternCounts[trailingPattern] = (trailingSample, 1);
             }
 
@@ -182,7 +182,7 @@ namespace GTK_ImgsToPDF {
     /// <summary>
     /// 将批处理产生的问题列表进行“归类去重 + 摘要截断”，生成适合弹窗展示的有界文本。
     /// </summary>
-    internal static class BatchIssueFormatter {
+    internal static partial class BatchIssueFormatter {
         public const int MaxTotalMessageChars = 1800;
         public const int MaxGroupsPerSection = 6;
         public const int MaxDisplayLinesPerGroup = 4;
@@ -194,23 +194,25 @@ namespace GTK_ImgsToPDF {
         private const string CoreLogPrefix = "[ImgsToPDFCore]";
 
         // 匹配单引号、双引号及中文弯引号中包裹的 Windows 盘符路径或 UNC 路径（含可选 file:/// URI 前缀）
-        private static readonly Regex QuotedWindowsPathRegex = new(
+        [GeneratedRegex(
             @"'(?:file:///)?(?:[A-Za-z]:[\\/]|\\\\)[^']*'|""(?:file:///)?(?:[A-Za-z]:[\\/]|\\\\)[^""]*""|“(?:file:///)?(?:[A-Za-z]:[\\/]|\\\\)[^”]*”",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant)]
+        private static partial Regex QuotedWindowsPathRegex { get; }
 
         // 匹配未加引号、但以扩展名结尾后接纯文本描述的路径（如 iText 的 "file:///E:/.../bad.jpg is not a recognized imageformat."）
-        private static readonly Regex UnquotedFileWithTrailingProseRegex = new(
+        [GeneratedRegex(
             @"(?<![A-Za-z0-9_])(?:file:///)?(?:[A-Za-z]:[\\/]|\\\\)[^\r\n'""“”:]*\.[A-Za-z0-9]{1,8}(?=\s[^\\/]*$)",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant)]
+        private static partial Regex UnquotedFileWithTrailingProseRegex { get; }
 
         // 匹配未加引号的 Windows 盘符路径或 UNC 路径（遇到引号、换行或冒号即止，避免吞掉异常类型后的冒号说明）
-        private static readonly Regex UnquotedWindowsPathRegex = new(
+        [GeneratedRegex(
             @"(?<![A-Za-z0-9_])(?:file:///)?(?:[A-Za-z]:[\\/]|\\\\)[^\r\n'""“”:]+",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant)]
+        private static partial Regex UnquotedWindowsPathRegex { get; }
 
-        private static readonly Regex WhitespaceRegex = new(
-            @"\s+",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
+        private static partial Regex WhitespaceRegex { get; }
 
         /// <summary>
         /// 清理原始 stderr 单行：去首尾空白、折叠制表符/多余空白并剥离冗余的 [ImgsToPDFCore] 前缀。
@@ -222,7 +224,7 @@ namespace GTK_ImgsToPDF {
 
             string text = WhitespaceRegex.Replace(rawLine.Trim(), " ");
             if (text.StartsWith(CoreLogPrefix, StringComparison.Ordinal)) {
-                text = text.Substring(CoreLogPrefix.Length).TrimStart();
+                text = text[CoreLogPrefix.Length..].TrimStart();
             }
 
             return TruncateText(text, maxLength);
@@ -239,7 +241,7 @@ namespace GTK_ImgsToPDF {
 
             string normalized = QuotedWindowsPathRegex.Replace(cleanedLine, m => {
                 char openQuote = m.Value[0];
-                char closeQuote = m.Value[m.Value.Length - 1];
+                char closeQuote = m.Value[^1];
                 return $"{openQuote}<path>{closeQuote}";
             });
 
@@ -279,7 +281,7 @@ namespace GTK_ImgsToPDF {
                 return path ?? string.Empty;
             }
             if (maxLength <= 8) {
-                return path.Substring(0, maxLength);
+                return path[..maxLength];
             }
 
             const string ellipsis = "...";
@@ -292,10 +294,10 @@ namespace GTK_ImgsToPDF {
 
             int suffixLen = available - prefixLen;
             if (suffixLen <= 0) {
-                return path.Substring(0, available) + ellipsis;
+                return string.Concat(path.AsSpan(0, available), ellipsis);
             }
 
-            return path.Substring(0, prefixLen) + ellipsis + path.Substring(path.Length - suffixLen);
+            return string.Concat(path.AsSpan(0, prefixLen), ellipsis, path.AsSpan(path.Length - suffixLen));
         }
 
         public static string TruncateText(string text, int maxLength) {
@@ -303,9 +305,9 @@ namespace GTK_ImgsToPDF {
                 return text ?? string.Empty;
             }
             if (maxLength <= 3) {
-                return text.Substring(0, maxLength);
+                return text[..maxLength];
             }
-            return text.Substring(0, maxLength - 3) + "...";
+            return string.Concat(text.AsSpan(0, maxLength - 3), "...");
         }
 
         /// <summary>

@@ -46,7 +46,7 @@ namespace ImgsToPDF.Core {
         /// 命令行/脚本调用不会设置它，因此 stdin 被重定向（管道、cmd 的 &lt; NUL、CI 等）
         /// 不会被误当成「父进程已退出」而自杀。
         /// </summary>
-        
+
 
         /// <summary>
         /// 父进程看门狗：由 GUI 拉起时（见 <see cref="IpcContracts.WatchParentEnvVar"/>），后台监听 Stdin 管道。
@@ -122,7 +122,7 @@ namespace ImgsToPDF.Core {
 
                 var config = CSGlobal.luaEnv.Global.Get<IConfig?>("config")
                     ?? throw new InvalidOperationException("Failed to load Lua configuration from 'config.lua'.");
-                CSGlobal.luaConfig = config;
+                CSGlobal.LuaConfig = config;
                 config.PreProcess(fullDirectoryPath, option.Layout, option.FastFlag, option.Merge);
 
                 VerifyPdfGenerated(startedUtc);
@@ -138,7 +138,7 @@ namespace ImgsToPDF.Core {
                 // 统一在这里清理临时目录（正常流程与 PreProcess 中途抛异常都走这里）。
                 // PostProcess 内部会先检查目录是否存在，且 luaConfig 可能尚未赋值（Get 失败），故用 ?.
                 try {
-                    CSGlobal.luaConfig?.PostProcess();
+                    CSGlobal.LuaConfig?.PostProcess();
                 }
                 catch (Exception ex) {
                     Console.Error.WriteLine($"[ImgsToPDFCore] Failed to clean up temp directory: {ex.Message}");
@@ -175,7 +175,7 @@ namespace ImgsToPDF.Core {
         private static void VerifyPdfGenerated(DateTime startedUtc) {
             string? expectedPath;
             try {
-                expectedPath = CSGlobal.luaConfig?.PathToSave();
+                expectedPath = CSGlobal.LuaConfig?.PathToSave();
             }
             catch (Exception ex) {
                 // 自定义 config.lua 的 PathToSave 可能在某些分支取不到值（例如合并分支没设置输出名），

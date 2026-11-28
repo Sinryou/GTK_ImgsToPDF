@@ -887,17 +887,45 @@ namespace GTK_ImgsToPDF {
             };
             dialog.SetDefaultSize(800, 600);
 
-            // 排序只是为了让筛选器里的通配符顺序稳定，与文件本身的排序无关
-            var filter = new FileFilter { Name = filterName };
-            foreach (string ext in extensions.OrderBy(e => e, StringComparer.OrdinalIgnoreCase)) {
-                filter.AddPattern("*" + ext);
-            }
-            dialog.AddFilter(filter);
+            dialog.AddFilter(CreateExtensionFilter(filterName, extensions));
 
             if (dialog.Run() != (int)ResponseType.Accept) {
                 return null;
             }
             return [.. dialog.Filenames];
+        }
+
+        /// <summary>
+        /// 构建按扩展名匹配的文件筛选器。
+        /// GTK3 的 AddPattern 经 g_pattern_match_string 全平台按大小写敏感匹配，
+        /// "*.jpg" 会把 "IMG.JPG" 灰掉；双写大小写模式也只能覆盖两种极端，
+        /// "Photo.Jpg" 这类混合大小写依旧漏网。因此除模式外再注册一个自定义谓词：
+        /// 按文件名实际扩展名做 OrdinalIgnoreCase 匹配，任意大小写组合都能命中。
+        /// </summary>
+        /// <param name="name">筛选器显示名（本地化文案）。</param>
+        /// <param name="extensions">接受的扩展名列表（带点，如 ".jpg"；来自 ImageContracts 等单一来源）。</param>
+        internal static FileFilter CreateExtensionFilter(string name, IEnumerable<string> extensions) {
+            var extensionSet = new HashSet<string>(extensions, StringComparer.OrdinalIgnoreCase);
+            var filter = new FileFilter { Name = name };
+
+            // 通配符模式保留作兜底：即使个别后端不调用自定义谓词，常见小写文件名仍有模式可匹配。
+            // 排序只是为了让筛选器里的通配符顺序稳定，与文件本身的排序无关。
+            foreach (string ext in extensionSet.OrderBy(e => e, StringComparer.OrdinalIgnoreCase)) {
+                filter.AddPattern("*" + ext);
+            }
+
+            filter.AddCustom(FileFilterFlags.Filename, info => {
+                try {
+                    string fileName = info.Filename;
+                    return !string.IsNullOrEmpty(fileName)
+                        && extensionSet.Contains(System.IO.Path.GetExtension(fileName));
+                }
+                catch {
+                    // 筛选器回调在 GTK 主循环里逐文件调用，绝不能抛异常；任何意外都按"不显示"处理
+                    return false;
+                }
+            });
+            return filter;
         }
 
         private void SelectArchive() {
@@ -915,14 +943,9 @@ namespace GTK_ImgsToPDF {
                 Strings.Dialog_OK, ResponseType.Accept)) {
                 dialog.SetDefaultSize(800, 600);
 
-                // 添加文件过滤器
-                FileFilter archiveFilter = new() {
-                    Name = Strings.Filter_Archive
-                };
-                archiveFilter.AddPattern("*.zip");
-                archiveFilter.AddPattern("*.rar");
-                archiveFilter.AddPattern("*.7z");
-                dialog.AddFilter(archiveFilter);
+                // 添加文件过滤器：与图片侧同一套大小写不敏感实现，
+                // 压缩包扩展名列表直接复用 ImageContracts，不再手抄一份
+                dialog.AddFilter(CreateExtensionFilter(Strings.Filter_Archive, ImageContracts.ArchiveExtensions));
 
                 FileFilter allFilter = new() {
                     Name = Strings.Filter_All

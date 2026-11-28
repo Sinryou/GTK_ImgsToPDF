@@ -23,7 +23,7 @@ namespace ImgsToPDF.Core {
             inFiles.Sort(StringLenComparer.Instance);
 
             AtomicFileWriter.WriteToFile(outFile, stream => {
-                using var writer = new PdfWriter(stream);
+                using var writer = new PdfWriter(stream, new WriterProperties().SetFullCompressionMode(true));
                 using var outputPdf = new PdfDocument(writer);
                 foreach (var file in inFiles) {
                     CSGlobal.ThrowIfCancelled();
@@ -47,7 +47,7 @@ namespace ImgsToPDF.Core {
             var folderOutlineCache = new Dictionary<string, PdfOutline>();
 
             AtomicFileWriter.WriteToFile(outFile, stream => {
-                using var writer = new PdfWriter(stream);
+                using var writer = new PdfWriter(stream, new WriterProperties().SetFullCompressionMode(true));
                 using var outputPdf = new PdfDocument(writer);
                 int currentPage = 1;
 
@@ -57,13 +57,15 @@ namespace ImgsToPDF.Core {
 
                     using var inputPdf = new PdfDocument(new PdfReader(file));
                     int pageCount = inputPdf.GetNumberOfPages();
+                    if (pageCount <= 0) {
+                        continue;
+                    }
 
                     // 先复制页面到输出PDF
                     inputPdf.CopyPagesTo(1, pageCount, outputPdf);
-                    // 这里不能 FlushCopiedObjects：下面的书签要用 GetPage 回取刚拷入的页，
-                    // 提前释放会让页对象取不到而抛 NullReferenceException（已实测）。
 
-                    // 现在可以安全地创建书签，因为页面已经存在
+                    // 在 FlushCopiedObjects 之前构建并绑定当前文件的书签，
+                    // 随后立即释放源 PDF 拷贝缓存，避免图像与流对象全程滞留内存
                     string folderName = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(file)) ?? string.Empty;
                     string fileName = System.IO.Path.GetFileNameWithoutExtension(file) ?? string.Empty;
 
@@ -72,13 +74,8 @@ namespace ImgsToPDF.Core {
 
                     if (!string.IsNullOrEmpty(folderName)) {
                         if (!folderOutlineCache.TryGetValue(folderName, out PdfOutline? folderNameOutline)) {
-                            var action = PdfAction.CreateGoTo(
-                                PdfExplicitDestination.CreateFitH(
-                                    outputPdf.GetPage(currentPage), 0
-                                )
-                            );
                             var folderNode = root.AddOutline(folderName);
-                            folderNode.AddAction(action);
+                            AttachFitHAction(folderNode, outputPdf.GetPage(currentPage));
                             folderNameOutline = folderNode;
                             folderOutlineCache[folderName] = folderNameOutline;
                         }
@@ -87,15 +84,11 @@ namespace ImgsToPDF.Core {
 
                     // 文件名与所在文件夹同名时不再重复建条目；仅大小写不同视为同一个名字
                     if (!string.Equals(fileName, folderName, StringComparison.OrdinalIgnoreCase)) {
-                        var action = PdfAction.CreateGoTo(
-                            PdfExplicitDestination.CreateFitH(
-                                outputPdf.GetPage(currentPage), 0
-                            )
-                        );
                         var fileNode = parentNode.AddOutline(fileName);
-                        fileNode.AddAction(action);
+                        AttachFitHAction(fileNode, outputPdf.GetPage(currentPage));
                     }
 
+                    outputPdf.FlushCopiedObjects(inputPdf);
                     currentPage += pageCount;
                 }
             });
@@ -213,27 +206,11 @@ namespace ImgsToPDF.Core {
                 }
             }
 
-            // 3. 写文件：先按顺序拷贝页面（iText 9 的 GetPage 要求页面已存在），再按页码顺序构建书签树
+            // 3. 写文件：先按预扫描结果搭建书签树节点，再逐份拷贝页面、在释放拷贝缓存前即时绑定书签动作，
+            //    避免整批源 PDF 的图像与流对象全程滞留内存
             AtomicFileWriter.WriteToFile(outFile, stream => {
-                using var writer = new PdfWriter(stream);
+                using var writer = new PdfWriter(stream, new WriterProperties().SetFullCompressionMode(true));
                 using var outputPdf = new PdfDocument(writer);
-
-                // 拷贝页面
-                foreach (var (file, _, pageCount) in plan) {
-                    CSGlobal.ThrowIfCancelled();
-                    PdfDocument inputPdf;
-                    try {
-                        inputPdf = new PdfDocument(new PdfReader(file));
-                    }
-                    catch (Exception ex) {
-                        // 预扫描之后文件才出问题：页码已经排好，继续写会得到错位的书签，直接中止并丢弃临时文件
-                        throw new InvalidOperationException($"Failed to reopen '{file}' while merging: {ex.Message}", ex);
-                    }
-                    using (inputPdf) {
-                        inputPdf.CopyPagesTo(1, pageCount, outputPdf);
-                        // 同上：第 3 步要用 GetPage 建书签，此处不能提前释放拷贝缓存
-                    }
-                }
 
                 // 按"所在文件夹"分组，便于按页面顺序递归建树
                 var filesByDir = plan
@@ -244,14 +221,16 @@ namespace ImgsToPDF.Core {
                     .GroupBy(f => NormalizeDir(System.IO.Path.GetDirectoryName(f)), PathContracts.Comparer)
                     .ToDictionary(g => g.Key, g => g.ToList(), PathContracts.Comparer);
 
+                var pendingNodesByPage = new Dictionary<int, List<PdfOutline>>();
+
                 PdfOutline CreateOutline(PdfOutline parent, int page, string title) {
-                    var action = PdfAction.CreateGoTo(
-                        PdfExplicitDestination.CreateFitH(
-                            outputPdf.GetPage(Math.Max(1, page)), 0
-                        )
-                    );
                     var node = parent.AddOutline(title);
-                    node.AddAction(action);
+                    int anchorPage = Math.Max(1, page);
+                    if (!pendingNodesByPage.TryGetValue(anchorPage, out var nodes)) {
+                        nodes = [];
+                        pendingNodesByPage[anchorPage] = nodes;
+                    }
+                    nodes.Add(node);
                     return node;
                 }
 
@@ -286,7 +265,39 @@ namespace ImgsToPDF.Core {
                 }
 
                 BuildTree(outputPdf.GetOutlines(false), root);
+
+                // 逐份拷贝页面并在 FlushCopiedObjects 之前绑定该份文件所涉及页的书签动作
+                foreach (var (file, startPage, pageCount) in plan) {
+                    CSGlobal.ThrowIfCancelled();
+                    PdfDocument inputPdf;
+                    try {
+                        inputPdf = new PdfDocument(new PdfReader(file));
+                    }
+                    catch (Exception ex) {
+                        // 预扫描之后文件才出问题：页码已经排好，继续写会得到错位的书签，直接中止并丢弃临时文件
+                        throw new InvalidOperationException($"Failed to reopen '{file}' while merging: {ex.Message}", ex);
+                    }
+                    using (inputPdf) {
+                        inputPdf.CopyPagesTo(1, pageCount, outputPdf);
+                        if (pendingNodesByPage.Count > 0) {
+                            for (int offset = 0; offset < pageCount; offset++) {
+                                int pageNum = startPage + offset;
+                                if (pendingNodesByPage.Remove(pageNum, out var nodes)) {
+                                    PdfPage page = outputPdf.GetPage(pageNum);
+                                    foreach (var node in nodes) {
+                                        AttachFitHAction(node, page);
+                                    }
+                                }
+                            }
+                        }
+                        outputPdf.FlushCopiedObjects(inputPdf);
+                    }
+                }
             });
+        }
+
+        private static void AttachFitHAction(PdfOutline node, PdfPage page) {
+            node.AddAction(PdfAction.CreateGoTo(PdfExplicitDestination.CreateFitH(page, 0)));
         }
     }
 }

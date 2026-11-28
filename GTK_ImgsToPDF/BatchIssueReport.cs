@@ -193,23 +193,58 @@ namespace GTK_ImgsToPDF {
 
         private const string CoreLogPrefix = "[ImgsToPDFCore]";
 
-        // 匹配单引号、双引号及中文弯引号中包裹的 Windows 盘符路径或 UNC 路径（含可选 file:/// URI 前缀）
-        [GeneratedRegex(
-            @"'(?:file:///)?(?:[A-Za-z]:[\\/]|\\\\)[^']*'|""(?:file:///)?(?:[A-Za-z]:[\\/]|\\\\)[^""]*""|“(?:file:///)?(?:[A-Za-z]:[\\/]|\\\\)[^”]*”",
-            RegexOptions.CultureInvariant)]
-        private static partial Regex QuotedWindowsPathRegex { get; }
+        // ── 路径匹配的公共片段 ──
+        // 根形态覆盖三类绝对路径：Windows 盘符（E:\、E:/）、UNC（\\server）、POSIX（/home、file:///home）。
+        // 此前只识别盘符/UNC 根，Linux 下 stderr 里的路径会原样进入 GroupingKey，
+        // 同一错误在不同目录下无法归并为一组；补上 POSIX 分支后两端行为一致。
+        private const string WindowsPathRoot = @"(?:file:///)?(?:[A-Za-z]:[\\/]|\\\\)";
 
-        // 匹配未加引号、但以扩展名结尾后接纯文本描述的路径（如 iText 的 "file:///E:/.../bad.jpg is not a recognized imageformat."）
+        // 未加引号的正文：遇到冒号即止，避免吞掉异常类型后的冒号说明。
+        private const string BareBody = @"[^\r\n'""“”:]";
+        // POSIX 根后的首个正文字符：额外排除空白。没有这道闸，"kg / m"、"3 / 10" 这类
+        // 普通斜杠文本会被当成路径根，整句被误替换成 <path>，反而破坏分组语义。
+        // 字母/数字/点紧跟根斜杠的相对形态（a/b、2024/01/02、../x）由 PosixBareBranch
+        // 的 (?<![\w./]) 拦截；Windows 分支没有裸斜杠根，仅靠入口处的 (?<![A-Za-z0-9_])。
+        private const string BareBodyFirst = @"[^\r\n'""“”:\s]";
+        // 引号内的正文：引号才是边界，冒号合法（POSIX 文件名可以含冒号）。
+        private const string QuotedBody = @"[^'\r\n""“”]";
+        private const string QuotedBodyFirst = @"[^'\r\n""“”\s]";
+
+        // 未加引号场景的 POSIX 分支：file:/// 前缀形态（前缀已吞掉根斜杠，其后直接是
+        // 路径正文，如 file:///data/x.jpg）与裸根形态（/data/x.jpg）。裸根形态额外要求
+        // 根斜杠之前不是字母/数字/点/斜杠（\w 含 Unicode 字母）："../x"、"./x"、"卷/x"
+        // 是相对路径，其尾段不能按绝对路径归一化，否则会留下 "..<path>" 这类残缺占位符；
+        // "a/b"、"2024/01/02" 由这道环视与入口处共享的 (?<![A-Za-z0-9_]) 共同拦截。
+        private const string PosixBareBranch =
+            @"file:///" + BareBodyFirst + BareBody + @"*|(?<![\w./])/" + BareBodyFirst + BareBody + @"*";
+
+        // 引号包裹场景的 POSIX 分支，形态同上但以引号为界。
+        private const string PosixQuotedBranch =
+            @"file:///" + QuotedBodyFirst + QuotedBody + @"*|/" + QuotedBodyFirst + QuotedBody + @"*";
+
+        // 匹配单引号、双引号及中文弯引号中包裹的绝对路径
+        //（Windows 盘符/UNC 与 POSIX 根，含可选 file:/// URI 前缀）
         [GeneratedRegex(
-            @"(?<![A-Za-z0-9_])(?:file:///)?(?:[A-Za-z]:[\\/]|\\\\)[^\r\n'""“”:]*\.[A-Za-z0-9]{1,8}(?=\s[^\\/]*$)",
+            @"'(?:" + WindowsPathRoot + @"|" + PosixQuotedBranch + @")[^']*'|" +
+            @"""" + @"(?:" + WindowsPathRoot + @"|" + PosixQuotedBranch + @")[^""]*""|" +
+            @"“(?:" + WindowsPathRoot + @"|" + PosixQuotedBranch + @")[^”]*”",
+            RegexOptions.CultureInvariant)]
+        private static partial Regex QuotedFilePathRegex { get; }
+
+        // 匹配未加引号、但以扩展名结尾后接纯文本描述的路径（如 iText 的
+        // "file:///E:/.../bad.jpg is not a recognized imageformat."；Linux 下同一消息
+        // 的形态是 "file:///data/.../bad.jpg is not a recognized imageformat."）
+        [GeneratedRegex(
+            @"(?<![A-Za-z0-9_])(?:" + WindowsPathRoot + BareBody + @"*|" + PosixBareBranch + @")\.[A-Za-z0-9]{1,8}(?=\s[^\\/]*$)",
             RegexOptions.CultureInvariant)]
         private static partial Regex UnquotedFileWithTrailingProseRegex { get; }
 
-        // 匹配未加引号的 Windows 盘符路径或 UNC 路径（遇到引号、换行或冒号即止，避免吞掉异常类型后的冒号说明）
+        // 匹配未加引号的绝对路径（Windows 与 POSIX；遇到引号、换行或冒号即止，
+        // 避免吞掉异常类型后的冒号说明）
         [GeneratedRegex(
-            @"(?<![A-Za-z0-9_])(?:file:///)?(?:[A-Za-z]:[\\/]|\\\\)[^\r\n'""“”:]+",
+            @"(?<![A-Za-z0-9_])(?:" + WindowsPathRoot + BareBody + @"+|" + PosixBareBranch + @")",
             RegexOptions.CultureInvariant)]
-        private static partial Regex UnquotedWindowsPathRegex { get; }
+        private static partial Regex UnquotedFilePathRegex { get; }
 
         [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
         private static partial Regex WhitespaceRegex { get; }
@@ -232,21 +267,21 @@ namespace GTK_ImgsToPDF {
 
         /// <summary>
         /// 将单行错误/警告文本中的具体文件或目录路径替换为统一占位符，便于对跨目录同类问题归类去重。
-        /// 诸如 'config.lua' 等无盘符的纯文件名不会被误替换，保留其诊断语义。
+        /// 诸如 'config.lua' 等非绝对路径的纯文件名不会被误替换，保留其诊断语义。
         /// </summary>
         public static string NormalizeLine(string cleanedLine, string? targetPath = null, int maxLength = MaxPatternDisplayChars) {
             if (string.IsNullOrEmpty(cleanedLine)) {
                 return string.Empty;
             }
 
-            string normalized = QuotedWindowsPathRegex.Replace(cleanedLine, m => {
+            string normalized = QuotedFilePathRegex.Replace(cleanedLine, m => {
                 char openQuote = m.Value[0];
                 char closeQuote = m.Value[^1];
                 return $"{openQuote}<path>{closeQuote}";
             });
 
             normalized = UnquotedFileWithTrailingProseRegex.Replace(normalized, "<path>");
-            normalized = UnquotedWindowsPathRegex.Replace(normalized, "<path>");
+            normalized = UnquotedFilePathRegex.Replace(normalized, "<path>");
 
             // 兼容相对目标路径（主要覆盖单元测试或手工传参场景）
             if (!string.IsNullOrWhiteSpace(targetPath) && !Path.IsPathRooted(targetPath) && targetPath!.Length >= 2) {

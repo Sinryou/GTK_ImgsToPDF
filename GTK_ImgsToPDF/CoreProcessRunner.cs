@@ -201,7 +201,7 @@ namespace GTK_ImgsToPDF {
 
                         if (line.StartsWith(IpcContracts.ReqPasswordPrefix, StringComparison.Ordinal)) {
                             string archivePath = line[IpcContracts.ReqPasswordPrefix.Length..];
-                            string? password = promptPasswordAsync != null ? await promptPasswordAsync(archivePath) : null;
+                            string? password = await promptPasswordAsync(archivePath);
                             try {
                                 if (password != null) {
                                     byte[] bytes = System.Text.Encoding.UTF8.GetBytes(password);

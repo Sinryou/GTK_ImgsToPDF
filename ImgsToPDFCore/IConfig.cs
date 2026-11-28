@@ -7,8 +7,14 @@ namespace ImgsToPDF.Core {
     /// </summary>
     [CSharpCallLua]
     public interface IConfig {
-        string PathToSave();
-        iText.Kernel.Geom.Rectangle PageSizeToSave { get; set; }
+        /// <summary>输出 PDF 路径。Lua 侧合法状态:config.lua 中输出目录/文件名未就绪时返回 nil(C# 收到 null)。</summary>
+        string? PathToSave();
+        /// <summary>
+        /// 页尺寸。Lua 侧允许为 nil(未配置页尺寸,按图像原始尺寸输出)。
+        /// iText.Kernel.Geom.Rectangle 为引用类型(class),标注为 Rectangle? 仅附加编译期可空注解,
+        /// 运行时属性类型仍为 Rectangle(并非 Nullable&lt;T&gt;),XLua 仍按 nil/对象映射且调用方须显式判空。
+        /// </summary>
+        iText.Kernel.Geom.Rectangle? PageSizeToSave { get; set; }
         int FilePathComparer(string a, string b);
         int DirectoryPathComparer(string a, string b);
         void PreProcess(string directoryPath, Layout layout, bool fastFlag, bool merge);

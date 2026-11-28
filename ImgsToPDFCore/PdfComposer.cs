@@ -51,7 +51,7 @@ namespace ImgsToPDF.Core {
             // 注意：配置项声明为 Lua 可构造的基类型 Rectangle，需要转成 PageSize 使用。
             // 置 nil（默认）表示页尺寸跟随图片本身 —— 两版 config.lua 用的 iPageSize.NoResize
             // 实际并不存在，求值即为 nil，正是这个分支。
-            Rectangle? pageSizeToSave = CSGlobal.LuaConfig?.PageSizeToSave;
+            var pageSizeToSave = CSGlobal.RequireConfig().PageSizeToSave;
 
             float imageWidth = pageImage.Width;
             float imageHeight = pageImage.Height;
@@ -90,7 +90,7 @@ namespace ImgsToPDF.Core {
         /// 且必然经历一次重新编码（画质损失 + 体积膨胀）。这里两张图各自按自身编码放置。
         /// </summary>
         public static void AddDuplexPage(PdfDocument pdfDoc, PdfImagePipeline.PageImage left, PdfImagePipeline.PageImage right) {
-            Rectangle? pageSizeToSave = CSGlobal.LuaConfig?.PageSizeToSave;
+            var pageSizeToSave = CSGlobal.RequireConfig().PageSizeToSave;
 
             float leftWidth = left.Width;
             float leftHeight = left.Height;
@@ -166,7 +166,7 @@ namespace ImgsToPDF.Core {
                 return;   // 不存在文件夹则直接结束执行（保持原行为：不生成任何文件）
             }
             // 零页时补一页空白页，保持原有行为
-            WriteDocument(CSGlobal.LuaConfig?.PathToSave(), layout, fastFlag, [CollectSortedImagePaths(directoryPath)], blankPageWhenEmpty: true);
+            WriteDocument(CSGlobal.RequireConfig().PathToSave(), layout, fastFlag, [CollectSortedImagePaths(directoryPath)], blankPageWhenEmpty: true);
         }
 
         /// <summary>
@@ -195,7 +195,7 @@ namespace ImgsToPDF.Core {
             if (folders.Count == 0) {
                 return 0;
             }
-            return WriteDocument(CSGlobal.LuaConfig?.PathToSave(), layout, fastFlag, folders, blankPageWhenEmpty: false);
+            return WriteDocument(CSGlobal.RequireConfig().PathToSave(), layout, fastFlag, folders, blankPageWhenEmpty: false);
         }
 
         /// <summary>
@@ -215,7 +215,7 @@ namespace ImgsToPDF.Core {
                 CommonUtils.ReportFailure("No valid existing image file was found; no PDF was generated.");
                 return 0;
             }
-            return WriteDocument(CSGlobal.LuaConfig?.PathToSave(), layout, fastFlag, [validImages], blankPageWhenEmpty: false);
+            return WriteDocument(CSGlobal.RequireConfig().PathToSave(), layout, fastFlag, [validImages], blankPageWhenEmpty: false);
         }
 
         /// <summary>

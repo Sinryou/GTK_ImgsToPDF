@@ -578,8 +578,13 @@ namespace GTK_ImgsToPDF {
                     merge = false;
                 }
                 else {
-                    targetPathForCore = selection.TargetPath!;
-                    displayTargetPath = selection.TargetPath!;
+                    // 路径模式下 TargetPath 恒非空（IsStartable 已确保）；显式守卫完成可空性闭环，
+                    // 替代 null-forgiving——IsStartable 判定未来放松时编译器仍会把关
+                    if (selection.TargetPath is not { Length: > 0 }) {
+                        return;
+                    }
+                    targetPathForCore = selection.TargetPath;
+                    displayTargetPath = selection.TargetPath;
                     recursive = _recursiveCheck.Active;
                     merge = _mergeCheck.Active;
                 }

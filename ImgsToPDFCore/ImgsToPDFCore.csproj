@@ -76,22 +76,21 @@
     <None Update="Modules\unicode.lua">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <!-- 原生库按 _TargetRuntimeIdentifier 二选一，判定依据见该属性的定义处 -->
+    <!-- 原生库按 _TargetRuntimeIdentifier 二选一，判定依据见该属性的定义处。
+         仅保留一份 <None Update>（不与 <Content> 重复声明）：同时存在两项会触发 NETSDK1236，
+         导致单文件打包任务将其从发布产物中完全排除（运行时报 DllNotFoundException）。
+         显式标记 ExcludeFromSingleFile=true，使其与 libSkiaSharp 一致地平铺在发布目录下。 -->
     <None Update="xlua.dll" Condition="$(_TargetRuntimeIdentifier.Contains('win'))">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </None>
     <None Update="libxlua.so" Condition="!$(_TargetRuntimeIdentifier.Contains('win'))">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </None>
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="xlua.dll" Condition="$(_TargetRuntimeIdentifier.Contains('win'))">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-    <Content Update="libxlua.so" Condition="!$(_TargetRuntimeIdentifier.Contains('win'))">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
     <Content Include="XLua.Mini.dll" />
   </ItemGroup>
 

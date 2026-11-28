@@ -68,11 +68,24 @@ jobs:
         run: |
           dotnet publish GTK_ImgsToPDF/GTK_ImgsToPDF.csproj -c Release -r win-x64 -p:GtkRuntimeSource="${{ runner.temp }}\gtk3-runtime"
           
-          # 校验发布产物中是否成功打包 runtime\
-          if (!(Test-Path "GTK_ImgsToPDF\bin\Release\net10.0\win-x64\publish\runtime\bin\libgtk-3-0.dll")) {
+          # 校验发布产物中是否成功打包 runtime\ 与 Core\ 原生依赖，并冒烟验证单文件 Core 可正常执行
+          $publishDir = "GTK_ImgsToPDF\bin\Release\net10.0\win-x64\publish"
+          if (!(Test-Path "$publishDir\runtime\bin\libgtk-3-0.dll")) {
               throw "发布产物验证失败：缺少 runtime\ 运行时目录！"
           }
-          Write-Host "Windows 应用及 GTK3 运行时已成功发布。"
+          if (!(Test-Path "$publishDir\Core\xlua.dll")) {
+              throw "发布产物验证失败：缺少 Core\xlua.dll！"
+          }
+          $smokeDir = Join-Path $env:RUNNER_TEMP "smoke-pics"
+          if (Test-Path $smokeDir) { Remove-Item -Recurse -Force $smokeDir }
+          New-Item -ItemType Directory -Force $smokeDir | Out-Null
+          Copy-Item "TestPics\*.jpg" $smokeDir
+          & "$publishDir\Core\ImgsToPDFCore.exe" -d $smokeDir
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path "$smokeDir\smoke-pics.pdf")) {
+              throw "发布产物冒烟验证失败：Core\ImgsToPDFCore.exe 执行异常（退出码 $LASTEXITCODE）"
+          }
+          Remove-Item -Recurse -Force $smokeDir
+          Write-Host "Windows 应用、GTK3 运行时及 Core 已成功发布并通过冒烟校验。"
 
       - name: Package Windows 7z
         shell: pwsh
@@ -134,11 +147,26 @@ jobs:
         run: |
           dotnet publish GTK_ImgsToPDF/GTK_ImgsToPDF.csproj -c Release -r linux-x64
           
-          # 校验发布产物
-          if [ ! -f "GTK_ImgsToPDF/bin/Release/net10.0/linux-x64/publish/GTK_ImgsToPDF" ]; then
+          # 校验发布产物与 Core 原生依赖，并冒烟验证单文件 Core 可正常执行
+          publish_dir="GTK_ImgsToPDF/bin/Release/net10.0/linux-x64/publish"
+          if [ ! -f "$publish_dir/GTK_ImgsToPDF" ]; then
               echo "发布产物验证失败：缺少可执行文件！"
               exit 1
           fi
+          if [ ! -f "$publish_dir/Core/libxlua.so" ] || [ ! -x "$publish_dir/Core/ImgsToPDFCore" ]; then
+              echo "发布产物验证失败：Core/ImgsToPDFCore 或 Core/libxlua.so 缺失！"
+              exit 1
+          fi
+          smoke_dir=$(mktemp -d)
+          cp TestPics/*.jpg "$smoke_dir/"
+          "$publish_dir/Core/ImgsToPDFCore" -d "$smoke_dir"
+          smoke_pdf="$smoke_dir/$(basename "$smoke_dir").pdf"
+          if [ ! -f "$smoke_pdf" ]; then
+              echo "发布产物冒烟验证失败：未生成 $smoke_pdf"
+              rm -rf "$smoke_dir"
+              exit 1
+          fi
+          rm -rf "$smoke_dir"
 
       - name: Package Linux tar.xz
         run: |

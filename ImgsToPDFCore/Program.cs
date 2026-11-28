@@ -120,8 +120,10 @@ namespace ImgsToPDF.Core {
 
                 CSGlobal.luaEnv.DoString(@"config = require 'config';"); // 获取lua内的方法
 
-                CSGlobal.luaConfig = CSGlobal.luaEnv.Global.Get<IConfig>("config");
-                CSGlobal.luaConfig.PreProcess(fullDirectoryPath, option.Layout, option.FastFlag, option.Merge);
+                var config = CSGlobal.luaEnv.Global.Get<IConfig?>("config")
+                    ?? throw new InvalidOperationException("Failed to load Lua configuration from 'config.lua'.");
+                CSGlobal.luaConfig = config;
+                config.PreProcess(fullDirectoryPath, option.Layout, option.FastFlag, option.Merge);
 
                 VerifyPdfGenerated(startedUtc);
             }

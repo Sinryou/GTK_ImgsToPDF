@@ -1,4 +1,6 @@
 local common = require("Modules.Common")
+local pathUtil = require("Modules.PathUtil")
+local naturalSort = require("Modules.NaturalSort")
 
 local iPageSize = CS.iText.Kernel.Geom.PageSize
 local iRectangle = CS.iText.Kernel.Geom.Rectangle
@@ -13,7 +15,7 @@ local csSearchOption = CS.System.IO.SearchOption
 
 -- 合并pdf
 local function mergePdfs(path)
-    path = (path or ""):gsub("[/\\]+$", "")
+    path = pathUtil.normalizeDirPath(path or "")
 
     if not csDirectory.Exists(path) then return end
 
@@ -22,57 +24,14 @@ local function mergePdfs(path)
     for i = 0, subDirs.Length - 1 do
         local p = subDirs[i]
         local dirName = csPath.GetFileName(p)
-        table.insert(pdf2MergeList, p .. "/" .. dirName .. ".pdf")
+        table.insert(pdf2MergeList, csPath.Combine(p, dirName .. ".pdf"))
     end
 
-    local rootDirName = csPath.GetFileName(path)
-    table.insert(pdf2MergeList, path .. "/" .. rootDirName .. ".pdf")
+    local rootDirName = pathUtil.getDirBaseName(path)
+    table.insert(pdf2MergeList, csPath.Combine(path, rootDirName .. ".pdf"))
     -- PDFWrapper.PdfMerge(pdf2MergeList, path.."/"..rootDirName .."_Merged.pdf")
     -- PDFWrapper.PdfMergeWithHierarchicalOutlines(pdf2MergeList, path.."/"..rootDirName .."_Merged.pdf")
-    PDFWrapper.PdfMergeWithDeepOutlines(pdf2MergeList, path .. "/" .. rootDirName .. "_Merged.pdf", path)
-end
-
--- 排序辅助缓存：排序过程中同一个路径会被比较 O(log n) 次，
--- 原实现每次都重新做字符串匹配和版本号解析，这里缓存结果避免重复计算。
-local pathNameCache = {} -- 完整路径 -> 去扩展名的文件名
-local versionCache = {}  -- 文件名 -> 版本号数组（false 表示没有版本号）
-
-local function getBaseName(filePath)
-    local name = pathNameCache[filePath]
-    if name == nil then
-        if not filePath or filePath == "" then
-            name = ""
-        else
-            name = csPath.GetFileNameWithoutExtension(filePath) or ""
-        end
-        pathNameCache[filePath] = name
-    end
-    return name
-end
-
--- 将文件名中所有连续数字段提取为版本数组；没有数字时返回 false。
--- 旧实现只取"第一个数字+点号的连续串"（[%d%.]+），遇到下划线/连字符/中文等
--- 分隔符会被截断，且文件名前部出现数字时会抢走版本号，导致排序退化。
--- 这里对任意分隔符都适用：
---   "v1.10.1"   -> {1, 10, 1}
---   "a_1_2_3"   -> {1, 2, 3}
---   "a-1-2-3"   -> {1, 2, 3}
---   "第1话 v1.2" -> {1, 1, 2}   （文件名里出现的所有数字都参与比较）
-local function getVersionArray(name)
-    local cached = versionCache[name]
-    if cached ~= nil then
-        return cached
-    end
-    local version = {}
-    -- 匹配文件名中的每一个数字段
-    for part in name:gmatch("%d+") do
-        table.insert(version, tonumber(part))
-    end
-    if #version == 0 then
-        version = false
-    end
-    versionCache[name] = version
-    return version
+    PDFWrapper.PdfMergeWithDeepOutlines(pdf2MergeList, csPath.Combine(path, rootDirName .. "_Merged.pdf"), path)
 end
 
 -------------------------------------------------------------------
@@ -90,8 +49,8 @@ local Config = {}
 local pdfFileName
 local outputDir
 function Config.PathToSave()
-    if not outputDir or not pdfFileName then return nil end
-    return table.concat({ outputDir, "/", pdfFileName, ".pdf" })
+    if not outputDir or not pdfFileName or pdfFileName == "" then return nil end
+    return csPath.Combine(outputDir, pdfFileName .. ".pdf")
 end
 
 -- page size of the output pdf file
@@ -112,38 +71,17 @@ Config.FastQuality = 75
 Config.FlateLevel = 3
 
 -- func that you can order your input files
--- 图片文件排序的方法：提取文件名中的数字段做自然排序，
--- 数字段之间的分隔符不限（. _ - 空格、中文等均可），没有数字的文件排在最前
--- @param path1, path2: string; Full file path of the files to compare.
--- @return: int; If negative, file in path1 will be added to your pdf first.
+-- 文件路径自然排序的方法：按目录层级逐段提取数字段做自然排序
+-- （父目录保留完整名称，仅末端文件名剥离扩展名），没有数字的段排在最前
+-- @param filePath1, filePath2: string; Full file path of the files to compare.
+-- @return: int; If negative, file in filePath1 will be added to your pdf first.
 function Config:FilePathComparer(filePath1, filePath2)
-    local fileName1 = getBaseName(filePath1)
-    local fileName2 = getBaseName(filePath2)
+    return naturalSort.compareFiles(filePath1, filePath2)
+end
 
-    local v1 = getVersionArray(fileName1)
-    local v2 = getVersionArray(fileName2)
-
-    if not v1 and not v2 then
-        if filePath1 == filePath2 then return 0 end
-        return filePath1 < filePath2 and -1 or 1
-    elseif not v1 then
-        return -1
-    elseif not v2 then
-        return 1
-    end
-
-    -- 核心逻辑：按位比较数组
-    local maxLen = math.max(#v1, #v2)
-    for i = 1, maxLen do
-        local n1 = v1[i] or 0 -- 如果长度不足，补0比较（例如 1.1 和 1.1.1）
-        local n2 = v2[i] or 0
-
-        if n1 < n2 then return -1 end
-        if n1 > n2 then return 1 end
-    end
-
-    -- 如果数字部分完全一致，则按完整字符串排序
-    return filePath1 == filePath2 and 0 or (filePath1 < filePath2 and -1 or 1)
+-- 逐级比较目录路径（不剥离末尾段的点号扩展名，避免 Vol.1 / Vol.2 / Vol.10 被截断成 Vol）
+function Config:DirectoryPathComparer(dirPath1, dirPath2)
+    return naturalSort.compareDirectories(dirPath1, dirPath2)
 end
 
 -- 递归收集子文件夹
@@ -167,12 +105,11 @@ local tempExtraPath
 function Config:PreProcess(...)
     local path, layout, fastFlag, merge = ...
     -- 每次任务开始前清空排序缓存，避免跨任务残留
-    pathNameCache = {}
-    versionCache = {}
+    naturalSort.clearCache()
     local compressSuffix = { ".zip", ".rar", ".7z" }
     if path and csDirectory.Exists(path) then -- 如果是文件夹
-        path = path:gsub("[/\\]+$", "")
-        pdfFileName = csPath.GetFileName(path) or "Output"
+        path = pathUtil.normalizeDirPath(path)
+        pdfFileName = pathUtil.getDirBaseName(path)
         outputDir = path
         if merge then
             -- 合并分支也要把"预期输出路径"填好：Program 用它校验本次是否真的产出了 PDF，
@@ -185,7 +122,9 @@ function Config:PreProcess(...)
     elseif commonUtils.IsManifestFile(path) then
         local manifestData = commonUtils.ParseManifest(path)
         if not manifestData or not manifestData.ImagePaths or manifestData.ImagePaths.Length == 0 then
-            commonUtils.ReportFailure("No valid files found in the manifest file: " .. tostring(path))
+            if not commonUtils.FailureReported then
+                commonUtils.ReportFailure("No valid files found in the manifest file: " .. tostring(path))
+            end
             return
         end
         outputDir = manifestData.OutputDir
@@ -215,7 +154,7 @@ function Config:PreProcess(...)
     pdfFileName = (baseName and baseName ~= "") and baseName or "Output"
     local dir = csPath.GetDirectoryName(path)
     outputDir = (dir and dir ~= "") and dir or "."
-    tempExtraPath = outputDir .. "/" .. pdfFileName .. os.date("%Y%m%d%H%M%S")
+    tempExtraPath = csPath.Combine(outputDir, pdfFileName .. os.date("%Y%m%d%H%M%S"))
 
     -- 只有确实是加密包才去问密码。否则把解压失败的真实原因（条目非法、磁盘错误等）
     -- 直接上报，免得像以前那样一律提示"密码为空或错误"，用户输多少次密码都没用。

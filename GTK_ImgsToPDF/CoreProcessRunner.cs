@@ -66,7 +66,7 @@ namespace GTK_ImgsToPDF {
         }
 
         /// <summary>
-        /// 归类一次 Core 进程的执行结果。
+        /// 归类一次 Core 进程的执行结果，并产出结构化问题记录（含单进程内重复行折叠与规范化签名）。
         /// 失败（退出码非 0）：stderr 为空时补上退出码，避免弹出内容为空的对话框；
         /// 警告（退出码为 0 但 stderr 有内容）：例如个别图片解码失败被跳过，PDF 本身已生成。
         /// 两种情况都会带上对应的目录/压缩包路径，并发处理多个目录时才能定位是谁出的问题。
@@ -75,28 +75,23 @@ namespace GTK_ImgsToPDF {
             string targetPath,
             string? stderr,
             int exitCode,
-            ConcurrentQueue<string> failureQueue,
-            ConcurrentQueue<string> warningQueue) {
-            string detail = stderr == null ? string.Empty : stderr.Trim();
+            ConcurrentQueue<ProcessIssue> failureQueue,
+            ConcurrentQueue<ProcessIssue> warningQueue) {
             if (exitCode != 0) {
-                if (detail.Length == 0) {
-                    // 退出码非 0 却没有输出：必须仍然报失败，否则会被当成生成成功
-                    detail = string.Format(Strings.Msg_NoErrorOutput, exitCode);
-                }
-                failureQueue.Enqueue(targetPath + Environment.NewLine + detail);
+                failureQueue.Enqueue(ProcessIssue.FromProcessOutput(targetPath, stderr, exitCode, isFailure: true));
             }
-            else if (detail.Length > 0) {
-                warningQueue.Enqueue(targetPath + Environment.NewLine + detail);
+            else if (!string.IsNullOrWhiteSpace(stderr)) {
+                warningQueue.Enqueue(ProcessIssue.FromProcessOutput(targetPath, stderr, exitCode, isFailure: false));
             }
         }
 
         /// <summary>
-        /// 在后台生成 PDF；结果通过返回值收集，统一回到 UI 线程展示。
+        /// 在后台生成 PDF；结构化错误与警告通过返回值收集，统一回到 UI 线程归类、去重并限长展示。
         /// 判定标准：Core 进程退出码非 0 才算失败；退出码为 0 但 stderr 有内容
         /// （例如个别图片无法解码被跳过）只算警告，不再把成功当成失败上报。
         /// 所有界面状态都由调用方在主线程快照后传入，本方法内部不得直接访问任何 UI 控件。
         /// </summary>
-        public static async Task<(List<string> failures, List<string> warnings)> ExecuteBatchAsync(
+        public static async Task<(List<ProcessIssue> failures, List<ProcessIssue> warnings)> ExecuteBatchAsync(
             string directoryPath,
             bool recursive,
             bool fastMode,
@@ -111,8 +106,8 @@ namespace GTK_ImgsToPDF {
                 ? "ImgsToPDFCore.exe"
                 : "ImgsToPDFCore";
             string fileName = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Core", coreName);
-            var failureQueue = new ConcurrentQueue<string>();
-            var warningQueue = new ConcurrentQueue<string>();
+            var failureQueue = new ConcurrentQueue<ProcessIssue>();
+            var warningQueue = new ConcurrentQueue<ProcessIssue>();
             // 报错时展示用户能认出的路径：清单模式下传入的是临时 txt，不能让用户看到那个
             string reportedTarget = string.IsNullOrEmpty(displayTargetPath) ? directoryPath : displayTargetPath;
 
@@ -121,7 +116,7 @@ namespace GTK_ImgsToPDF {
                 // 否则含上千个子目录时点"开始"会让窗口出现"无响应"
                 var dirs = await Task.Run(() => FolderScanner.RecursiveFolder(directoryPath));
                 if (dirs.Count == 0) {
-                    failureQueue.Enqueue(reportedTarget + Environment.NewLine + Strings.Hint_NoImagesFound);
+                    failureQueue.Enqueue(ProcessIssue.FromProcessOutput(reportedTarget, Strings.Hint_NoImagesFound, exitCode: 1, isFailure: true));
                     return ([.. failureQueue], [.. warningQueue]);
                 }
 
@@ -150,7 +145,11 @@ namespace GTK_ImgsToPDF {
                 CollectProcessResult(reportedTarget, stderr, exitCode, failureQueue, warningQueue);
             }
 
-            return ([.. failureQueue], [.. warningQueue]);
+            // 并发任务完成顺序不确定，返回前按自然路径序稳定排列
+            return (
+                [.. failureQueue.OrderBy(issue => issue.TargetPath, FolderScanner.NaturalPathComparer.Instance)],
+                [.. warningQueue.OrderBy(issue => issue.TargetPath, FolderScanner.NaturalPathComparer.Instance)]
+            );
         }
 
         /// <summary>

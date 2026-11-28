@@ -60,8 +60,9 @@ namespace GTK_ImgsToPDF {
         /// </summary>
         public bool IsRealDirectory => Mode == SelectionMode.Path && Directory.Exists(TargetPath);
 
-        /// <summary>路径模式且目标是受支持的压缩包文件（非目录、扩展名匹配）。</summary>
+        /// <summary>路径模式且目标是真实存在的受支持压缩包文件（非目录、文件存在且扩展名匹配）。</summary>
         public bool IsArchiveFile => Mode == SelectionMode.Path && !IsRealDirectory &&
+            File.Exists(TargetPath) &&
             ImageContracts.ArchiveExtensions.Contains(Path.GetExtension(TargetPath) ?? string.Empty);
 
         /// <summary>

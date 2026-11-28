@@ -447,13 +447,11 @@ namespace GTK_ImgsToPDF {
             try {
                 bool isProcessing = _isProcessing;
                 SelectionState selection = _selection;
-                bool isMergeMode = selection.IsImageMerge || selection.IsPdfMerge;
 
-                // 递归与合并子目录仅对路径模式下的真实文件夹生效；压缩包与两种合并模式一律禁用
+                // 递归与合并子目录仅对路径模式下的真实文件夹生效；压缩包、失效路径与两种合并模式一律禁用
                 // （压缩包由 Core 侧固定按「整体解压 + 递归生成单个 PDF」处理）。
-                // IsRealDirectory/IsArchiveFile 每次实时重判文件系统，目录被删后勾选随之收敛
-                bool supportsRecursion = !isMergeMode
-                    && (selection.Mode == SelectionMode.None || !selection.IsArchiveFile);
+                // IsRealDirectory 每次实时重判文件系统，目录被删/网络盘断开后勾选随之收敛
+                bool supportsRecursion = selection.Mode == SelectionMode.None || selection.IsRealDirectory;
 
                 _recursiveCheck.Sensitive = !isProcessing && supportsRecursion;
                 if (!supportsRecursion) {
@@ -607,25 +605,22 @@ namespace GTK_ImgsToPDF {
 
                     _progressBar.Fraction = 1.0;
 
-                    if (failures.Count > 0) {
-                        // 有错误时不能再无条件显示"已输出"，要让用户看到实际结果
-                        SetLabelColor(_hintLabel, 200, 100, 0);
-                        _hintLabel.Text = string.Format(Strings.Hint_GeneratedWithErrors, failures.Count);
-                        // 回到 UI 线程统一展示错误，不再让后台线程逐个弹窗
-                        MsgBox.Show(this,
-                            string.Join(Environment.NewLine + Environment.NewLine, failures),
-                            MessageType.Warning,
-                            Strings.Msg_ErrorTitle);
-                    }
-                    else if (warnings.Count > 0) {
+                    if (failures.Count > 0 || warnings.Count > 0) {
+                        // 有错误或警告时不能再无条件显示"已输出"，要让用户看到实际结果；
                         // 退出码为 0 说明 PDF 已经生成，这里只是个别图片被跳过，
                         // 不能报成生成失败（否则一张坏图就会让用户以为整本没出来）
+                        (string hint, MessageType dialogType, string dialogTitle) = (failures.Count, warnings.Count) switch {
+                            ( > 0, > 0) => (string.Format(Strings.Hint_GeneratedWithErrorsAndWarnings, failures.Count, warnings.Count),
+                                MessageType.Warning, Strings.Msg_ErrorTitle),
+                            ( > 0, _) => (string.Format(Strings.Hint_GeneratedWithErrors, failures.Count),
+                                MessageType.Warning, Strings.Msg_ErrorTitle),
+                            _ => (string.Format(Strings.Hint_GeneratedWithSkipped, warnings.Count),
+                                MessageType.Info, Strings.Msg_WarningTitle),
+                        };
                         SetLabelColor(_hintLabel, 200, 100, 0);
-                        _hintLabel.Text = string.Format(Strings.Hint_GeneratedWithSkipped, warnings.Count);
-                        MsgBox.Show(this,
-                            string.Join(Environment.NewLine + Environment.NewLine, warnings),
-                            MessageType.Info,
-                            Strings.Msg_WarningTitle);
+                        _hintLabel.Text = hint;
+                        // 回到 UI 线程统一展示结构化问题报告（归类去重 + 限长），不再让后台线程逐个弹窗
+                        MsgBox.Show(this, BatchIssueFormatter.FormatReport(failures, warnings), dialogType, dialogTitle);
                     }
                     else {
                         SetLabelColor(_hintLabel, 138, 43, 226);

@@ -10,6 +10,7 @@ namespace ImgsToPDF.Core {
         string PathToSave();
         iText.Kernel.Geom.Rectangle PageSizeToSave { get; set; }
         int FilePathComparer(string a, string b);
+        int DirectoryPathComparer(string a, string b);
         void PreProcess(string directoryPath, Layout layout, bool fastFlag, bool merge);
         void PostProcess();
         int FastQuality { get; set; }

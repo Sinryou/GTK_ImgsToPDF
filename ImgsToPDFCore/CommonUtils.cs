@@ -394,25 +394,42 @@ namespace ImgsToPDF.Core {
 
             if (images.Count == 0) return null;
 
-            string outputDir;
-            string pdfFileName;
+            string? outputDir;
+            string? pdfFileName;
 
             if (!string.IsNullOrEmpty(customOutput)) {
-                outputDir = Path.GetDirectoryName(customOutput) ?? string.Empty;
-                pdfFileName = Path.GetFileNameWithoutExtension(customOutput);
+                try {
+                    outputDir = Path.GetDirectoryName(customOutput);
+                    pdfFileName = Path.GetFileNameWithoutExtension(customOutput);
+                }
+                catch (ArgumentException ex) {
+                    ReportFailure($"Invalid manifest output path '{customOutput}': {ex.Message}");
+                    return null;
+                }
+
+                // Path.GetDirectoryName("out.pdf") 返回 ""（而非 null）；若原样交给 config.lua，
+                // 输出路径会拼成 "/out.pdf" 写到当前盘符根目录。
+                // 相对文件名回退到清单文件所在目录，避免路径逃逸到根目录。
+                if (outputDir is { Length: 0 }) {
+                    outputDir = Path.GetDirectoryName(Path.GetFullPath(manifestPath));
+                }
             }
             else {
                 string firstItem = images[0];
-                outputDir = Path.GetDirectoryName(firstItem) ?? string.Empty;
-                pdfFileName = Path.GetFileName(outputDir);
+                string? firstItemDir = Path.GetDirectoryName(firstItem);
+                if (firstItemDir is { Length: 0 }) {
+                    firstItemDir = Path.GetDirectoryName(Path.GetFullPath(firstItem));
+                }
+                outputDir = firstItemDir;
+                pdfFileName = outputDir != null ? Path.GetFileName(outputDir) : null;
                 if (string.IsNullOrEmpty(pdfFileName)) {
                     pdfFileName = Path.GetFileNameWithoutExtension(firstItem);
                 }
             }
 
             return new ManifestData {
-                OutputDir = outputDir,
-                PdfFileName = pdfFileName,
+                OutputDir = outputDir ?? string.Empty,
+                PdfFileName = pdfFileName ?? string.Empty,
                 ImagePaths = [.. images]
             };
         }

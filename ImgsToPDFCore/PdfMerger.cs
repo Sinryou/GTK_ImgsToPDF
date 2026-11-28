@@ -44,7 +44,7 @@ namespace ImgsToPDF.Core {
             CSGlobal.ThrowIfCancelled();
             inFiles.Sort(StringLenComparer.Instance);
 
-            var folderOutlineCache = new Dictionary<string, PdfOutline>();
+            var folderOutlineCache = new Dictionary<string, PdfOutline>(PathContracts.Comparer);
 
             AtomicFileWriter.WriteToFile(outFile, stream => {
                 using var writer = new PdfWriter(stream, new WriterProperties().SetFullCompressionMode(true));
@@ -82,8 +82,8 @@ namespace ImgsToPDF.Core {
                         parentNode = folderNameOutline;
                     }
 
-                    // 文件名与所在文件夹同名时不再重复建条目；仅大小写不同视为同一个名字
-                    if (!string.Equals(fileName, folderName, StringComparison.OrdinalIgnoreCase)) {
+                    // 文件名与所在文件夹同名时不再重复建条目；是否忽略大小写跟随文件系统语义
+                    if (!string.Equals(fileName, folderName, PathContracts.Comparison)) {
                         var fileNode = parentNode.AddOutline(fileName);
                         AttachFitHAction(fileNode, outputPdf.GetPage(currentPage));
                     }
@@ -147,7 +147,7 @@ namespace ImgsToPDF.Core {
 
             string dirA = NormalizeDir(System.IO.Path.GetDirectoryName(a));
             string dirB = NormalizeDir(System.IO.Path.GetDirectoryName(b));
-            if (string.Equals(dirA, dirB, StringComparison.OrdinalIgnoreCase)) {
+            if (string.Equals(dirA, dirB, PathContracts.Comparison)) {
                 return StringLenComparer.Instance.Compare(a, b);
             }
             return DirectoryPathComparer.Instance.Compare(dirA, dirB);
@@ -201,7 +201,7 @@ namespace ImgsToPDF.Core {
                 // 该文件就是所在文件夹的同名 PDF：以自身起始页为准，覆盖上面的子树推断值
                 string dir = NormalizeDir(System.IO.Path.GetDirectoryName(file));
                 if (!string.IsNullOrEmpty(dir) &&
-                    string.Equals(System.IO.Path.GetFileNameWithoutExtension(file), System.IO.Path.GetFileName(dir), StringComparison.OrdinalIgnoreCase)) {
+                    string.Equals(System.IO.Path.GetFileNameWithoutExtension(file), System.IO.Path.GetFileName(dir), PathContracts.Comparison)) {
                     folderAnchor[dir] = startPage;
                 }
             }
@@ -248,7 +248,7 @@ namespace ImgsToPDF.Core {
                         foreach (var (file, startPage, _) in files) {
                             // 文件名与所在文件夹同名时不再单独建文件书签：该文件夹书签已指向本文件首页
                             if (!isRootLevel &&
-                                string.Equals(System.IO.Path.GetFileNameWithoutExtension(file), System.IO.Path.GetFileName(dir), StringComparison.OrdinalIgnoreCase)) {
+                                string.Equals(System.IO.Path.GetFileNameWithoutExtension(file), System.IO.Path.GetFileName(dir), PathContracts.Comparison)) {
                                 continue;
                             }
                             entries.Add((startPage, false, file));

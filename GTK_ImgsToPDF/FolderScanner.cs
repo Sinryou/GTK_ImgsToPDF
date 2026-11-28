@@ -66,8 +66,14 @@ namespace GTK_ImgsToPDF {
                     j++;
                 }
 
-                // 前缀相同：短的那个更小（"a" < "ab"）
-                return (x.Length - i).CompareTo(y.Length - j);
+                // 前缀相同：短的那个更小（"a" < "ab"）；在区分大小写的系统上对仅大小写不同的路径给出确定性次序
+                int lengthCmp = (x.Length - i).CompareTo(y.Length - j);
+                if (lengthCmp != 0) {
+                    return lengthCmp;
+                }
+                return PathContracts.Comparison == StringComparison.Ordinal
+                    ? string.CompareOrdinal(x, y)
+                    : 0;
             }
 
             /// <summary>

@@ -1,4 +1,5 @@
 using GTK_ImgsToPDF.Localization;
+using ImgsToPDF.Shared;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -387,7 +388,7 @@ namespace GTK_ImgsToPDF {
             var lineOrder = new List<string>();
             var lineSamples = new Dictionary<string, string>(StringComparer.Ordinal);
             var lineCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-            var uniqueTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var uniqueTargets = new HashSet<string>(PathContracts.Comparer);
             var orderedTargets = new List<string>();
 
             int maxOmittedPatterns = 0;

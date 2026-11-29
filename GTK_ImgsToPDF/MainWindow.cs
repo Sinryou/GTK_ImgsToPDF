@@ -1014,7 +1014,7 @@ namespace GTK_ImgsToPDF {
 
             // 这里的排序只决定预览用哪张图；最终页序由 Core 侧按 config.lua 的比较器重排。
             // 用自然排序与资源管理器一致：img2 在 img10 之前。
-            imageFiles.Sort(FolderScanner.NaturalPathComparer.Instance);
+            imageFiles.Sort(NaturalPathComparer.Instance);
             SetSelection(SelectionState.FromImageFiles(imageFiles));
 
             int requestId = ++_previewRequestId;
@@ -1047,7 +1047,7 @@ namespace GTK_ImgsToPDF {
             }
 
             // 这里的排序只决定标签展示；最终合并顺序由 Core 侧按 config.lua 的比较器重排
-            pdfFiles.Sort(FolderScanner.NaturalPathComparer.Instance);
+            pdfFiles.Sort(NaturalPathComparer.Instance);
             SetSelection(SelectionState.FromPdfFiles(pdfFiles));
 
             // 作废可能仍在后台运行的目录预览，避免它稍后覆盖 PDF 图标
@@ -1068,7 +1068,7 @@ namespace GTK_ImgsToPDF {
             try {
                 var candidates = Directory.EnumerateFiles(folderPath)
                     .Where(file => ImageContracts.ImageExtensions.Contains(System.IO.Path.GetExtension(file)))
-                    .OrderBy(file => file, FolderScanner.NaturalPathComparer.Instance)
+                    .OrderBy(file => file, NaturalPathComparer.Instance)
                     .ToList();
 
                 if (candidates.Count > 0) {

@@ -377,7 +377,7 @@ namespace GTK_ImgsToPDF {
 
                 string pathA = a.TargetPaths.Count > 0 ? a.TargetPaths[0] : string.Empty;
                 string pathB = b.TargetPaths.Count > 0 ? b.TargetPaths[0] : string.Empty;
-                return FolderScanner.NaturalPathComparer.Instance.Compare(pathA, pathB);
+                return NaturalPathComparer.Instance.Compare(pathA, pathB);
             });
 
             return groups;
@@ -416,7 +416,7 @@ namespace GTK_ImgsToPDF {
                 }
             }
 
-            orderedTargets.Sort(FolderScanner.NaturalPathComparer.Instance);
+            orderedTargets.Sort(NaturalPathComparer.Instance);
 
             var mergedLines = new List<IssueLineEntry>(lineOrder.Count);
             foreach (var pattern in lineOrder) {

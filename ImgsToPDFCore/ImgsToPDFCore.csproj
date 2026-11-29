@@ -16,6 +16,7 @@
          "Lua 表 → C# 数组"的桥接会静默失效 -->
     <PublishSingleFile>True</PublishSingleFile>
     <PublishTrimmed>false</PublishTrimmed>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <AssemblyVersion>1.2.2.0</AssemblyVersion>
     <FileVersion>1.2.2.0</FileVersion>

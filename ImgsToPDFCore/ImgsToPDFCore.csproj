@@ -39,11 +39,11 @@
        与 apphost 也会流进 GUI 输出目录根，破坏 Core\ 子目录的布局（详见 GUI 侧注释）。 -->
   <ItemGroup>
     <PackageReference Include="CommandLineParser" Version="2.9.1" />
-    <PackageReference Include="itext" Version="9.8.0" />
-    <PackageReference Include="itext.bouncy-castle-adapter" Version="9.8.0" />
-    <PackageReference Include="SharpCompress" Version="0.50.8" />
-    <PackageReference Include="SkiaSharp" Version="4.155.0" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.155.0" />
+    <PackageReference Include="itext" Version="9.8.1.1" />
+    <PackageReference Include="itext.bouncy-castle-adapter" Version="9.8.1.1" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
+    <PackageReference Include="SkiaSharp" Version="4.158.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.158.0" />
   </ItemGroup>
 
   <!-- 原生库（xlua.dll / libxlua.so 二选一）的目标平台判定。

@@ -179,7 +179,7 @@
   <ItemGroup>
     <PackageReference Include="GtkSharp" Version="3.24.24.95" />
     <!-- GUI 只使用 SkiaSharp 托管层，原生库（libSkiaSharp.dll / libSkiaSharp.so）直接复用 Core\ 下的那一份 -->
-    <PackageReference Include="SkiaSharp" Version="4.155.0" ExcludeAssets="native" />
+    <PackageReference Include="SkiaSharp" Version="4.158.0" ExcludeAssets="native" />
   </ItemGroup>
 
   <ItemGroup>
